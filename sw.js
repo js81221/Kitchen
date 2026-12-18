@@ -1,4 +1,4 @@
-const C='kitchen-v3',F=['./','index.html','style.css','data.js','app.js','manifest.webmanifest','icon-192.png','icon-512.png'];
+const C='kitchen-v4',F=['./','index.html','style.css','data.js','app.js','manifest.webmanifest','icon-192.png','icon-512.png'];
 self.addEventListener('install',e=>{self.skipWaiting();e.waitUntil(caches.open(C).then(c=>c.addAll(F)))});
 self.addEventListener('activate',e=>e.waitUntil(clients.claim()));
 // Network first so updates show up; cache when offline. API calls are never cached.

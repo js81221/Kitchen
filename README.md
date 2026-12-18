@@ -17,7 +17,10 @@ Then tap Sort items, check the results, and Save.
 
 ## New in this version
 - Three-dot menu on every item: Mark LT, MT or ST (the symbol stays even when you are out), or Unmark Perish.
-- Right-hand box marks an item Essential. Add your price by tapping the item. Shop shows the essentials total.
+- Swipe a row right to mark it Essential (soft plum tint and a stripe), left for Have or Out. Hold a row, or use the three dots, for the menu (it also has Essential). Every swipe has an Undo. Add your price by tapping the item; Shop shows the essentials total.
+- Kitchen tab: filter chips, a Use soon strip, Collapse all, an "n out" count on each group, and typing a new name in Search offers to add it.
+- Shop: checking something off strikes it, slides it down and offers Undo.
+- Settings > Compact rows fits more on screen.
 - Recipes: servings, cook time, steps, notes. Pot button = Cooked it (with Undo).
 - Add tab: Scan barcodes (Chrome on Android) and Photo (AI) for receipts and shelves.
 - Recipes > Import reads Mealie, schema.org JSON and Paprika files. See MEALIE-PAPRIKA.md.

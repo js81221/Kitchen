@@ -1,5 +1,5 @@
 # Next ideas, best first
-Done since the first version: perish marks, kebab menu, essential box and Shop total, recipe details,
+Done since the first version: swipe rows, filter chips, Use soon strip, add from search, Shop check-off, compact rows, perish marks, kebab menu, essential box and Shop total, recipe details,
 Cooked it button, barcode scan, photo reading, Mealie/Paprika import and export, 30-second sync check.
 
 1. Real quantities ("2 left") instead of only have or don't have.

@@ -34,10 +34,10 @@ try{Object.assign(cfg,JSON.parse(localStorage.getItem(CFG)))}catch{}
 const items=()=>Object.values(db.items).filter(x=>!x.del).sort((a,b)=>a.name.localeCompare(b.name));
 const recipes=()=>Object.values(db.recipes).filter(x=>!x.del).sort((a,b)=>a.name.localeCompare(b.name));
 function save(){try{localStorage.setItem(KEY,JSON.stringify(db))}catch{toast('This browser could not save')} updateNav();scheduleSync();}
-function toast(m,act){
+function toast(m,act,ms){
   const t=$('#toast');t.textContent=m;t.classList.toggle('act',!!act);
   if(act){const b=document.createElement('button');b.textContent=act.label;b.onclick=()=>{t.classList.remove('show');act.fn()};t.append(b);}
-  t.classList.add('show');clearTimeout(toast.h);toast.h=setTimeout(()=>t.classList.remove('show'),act?6000:2200);
+  t.classList.add('show');clearTimeout(toast.h);toast.h=setTimeout(()=>t.classList.remove('show'),ms||(act?6000:2200));
 }
 function confirmFx(el,msg,act){navigator.vibrate?.(30);if(el){el.classList.remove('pulse');void el.offsetWidth;el.classList.add('pulse');}toast(msg,act);}
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
@@ -83,23 +83,25 @@ const POT='<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="c
 const sym=x=>{const p=PER[perOf(x)];return p?`<span class="per" style="color:${p.col}" role="img" aria-label="${p.name}" title="${p.name}">${p.sym}</span>`:'<span class="per"></span>'};
 function row(x){
   const price=x.price>0?money(x.price):(x.ess&&!x.have?'add price':'');
-  return `<div class="item"><label class="chk"><input type="checkbox" data-have="${x.id}" ${x.have?'checked':''} aria-label="Have ${esc(x.name)}"></label>${sym(x)}<button class="name" data-item="${x.id}">${esc(x.name)}</button>${price?`<button class="price" data-item="${x.id}">${price}</button>`:''}<label class="chk ess"><input type="checkbox" data-ess="${x.id}" ${x.ess?'checked':''} aria-label="Essential: ${esc(x.name)}"></label><button class="kebab" data-kebab="${x.id}" aria-label="More options for ${esc(x.name)}" aria-haspopup="menu">${DOTS}</button></div>`;
+  return `<div class="rw" data-row="${x.id}"><div class="hint" aria-hidden="true"><span class="hl">Essential</span><span class="hr">${x.have?'Out':'Have'}</span></div><div class="item${x.ess?' ess':''}"><label class="chk"><input type="checkbox" data-have="${x.id}" ${x.have?'checked':''} aria-label="Have ${esc(x.name)}"></label>${sym(x)}<button class="name" data-item="${x.id}">${esc(x.name)}${x.ess?'<span class="sr"> (essential)</span>':''}</button>${price?`<button class="price" data-item="${x.id}">${price}</button>`:''}<button class="kebab" data-kebab="${x.id}" aria-label="More options for ${esc(x.name)}" aria-haspopup="menu">${DOTS}</button></div></div>`;
 }
 function closeMenu(){$('#menu').classList.remove('open');}
 function openMenu(btn,id){
   const x=db.items[id],cur=perOf(x),m=$('#menu');
   m.innerHTML=['LT','MT','ST'].map(k=>`<button role="menuitemradio" aria-checked="${cur===k}" data-mark="${k}"><span class="per" style="color:${PER[k].col}">${PER[k].sym}</span>Mark ${k}</button>`).join('')+
-    `<button role="menuitem" data-mark="none" ${cur?'':'disabled'}><span class="per"></span>Unmark Perish</button>`;
+    `<button role="menuitem" data-mark="none" ${cur?'':'disabled'}><span class="per"></span>Unmark Perish</button><button role="menuitem" data-mark="ess"><span class="per"></span>${x.ess?'Remove Essential':'Mark Essential'}</button>`;
   const r=btn.getBoundingClientRect();
   m.style.right=Math.max(8,innerWidth-r.right)+'px';m.style.left='auto';
-  const h=5*48;const below=r.bottom+h+12<innerHeight;
+  const h=6*48;const below=r.bottom+h+12<innerHeight;
   m.style.top=below?(r.bottom+4)+'px':'auto';m.style.bottom=below?'auto':(innerHeight-r.top+4)+'px';
   m.style.transformOrigin=(below?'top':'bottom')+' right';
   m.classList.remove('open');void m.offsetWidth;m.classList.add('open');
   m.onclick=e=>{
     const b=e.target.closest('[data-mark]');if(!b||b.disabled)return;
-    const v=b.dataset.mark;x.per=v==='none'?null:v;x.t=Date.now();save();closeMenu();
-    navigator.vibrate?.(20);toast(v==='none'?x.name+': perish mark removed':x.name+': marked '+v);
+    const v=b.dataset.mark;
+    if(v==='ess')x.ess=x.ess?undefined:true;else x.per=v==='none'?null:v;
+    x.t=Date.now();save();closeMenu();
+    navigator.vibrate?.(20);toast(v==='ess'?x.name+(x.ess?': marked essential':': no longer essential'):v==='none'?x.name+': perish mark removed':x.name+': marked '+v);
     refresh();
   };
 }
@@ -133,12 +135,39 @@ function groupsOf(x){
   if(groupBy==='recipe'){const r=inRecipes(x.id).map(r=>r.name);return r.length?r:['In no recipe'];}
   return[LABEL[groupBy][x[groupBy]]||'Not rated'];
 }
+const FILTERS=[['all','All'],['have','Have'],['need','Out'],['ess','Essential'],['st','Short term']];
+const passes=x=>only==='all'||(only==='ess'?!!x.ess:only==='st'?perOf(x)==='ST':(only==='have')===x.have);
 function kitchenList(){
-  const q=query.toLowerCase(),g={};
-  const list=items().filter(x=>(only==='all'||(only==='ess'?!!x.ess:(only==='have')===x.have))&&x.name.toLowerCase().includes(q));
-  for(const x of list)for(const k of groupsOf(x))(g[k]=g[k]||[]).push(x);
-  $('#list').innerHTML=Object.keys(g).sort().map(k=>`<details data-g="${esc(k)}" ${q||openGroups.has(k)?'open':''}><summary>${esc(k)} <span class="muted">${g[k].length}</span></summary>${g[k].map(row).join('')}</details>`).join('')||'<p class="muted">Nothing matches.</p>';
-  $$('#list details').forEach(d=>d.ontoggle=()=>{if(!query)d.open?openGroups.add(d.dataset.g):openGroups.delete(d.dataset.g)});
+  const q=query.trim().toLowerCase(),g={},all=items();
+  const n={have:0,need:0,ess:0,st:0};for(const x of all){x.have?n.have++:n.need++;if(x.ess)n.ess++;if(perOf(x)==='ST')n.st++;}
+  $('#chips').innerHTML=FILTERS.map(([k,l])=>`<button class="chip" data-chip="${k}" aria-pressed="${only===k}">${l}${n[k]!=null?` <span>${n[k]}</span>`:''}</button>`).join('');
+  const soon=all.filter(x=>x.have&&perOf(x)==='ST');
+  $('#soon').innerHTML=(only==='all'&&!q&&soon.length)?`<div class="soon"><button class="soonhead" data-soon aria-expanded="${!cfg.hideSoon}">Use soon <span class="muted">${soon.length}</span></button>${cfg.hideSoon?'':`<div class="chips">${soon.slice(0,14).map(x=>`<button class="chip" data-item="${x.id}">${esc(x.name)}</button>`).join('')}${soon.length>14?`<button class="chip" data-chip="st">+${soon.length-14} more</button>`:''}</div>`}</div>`:'';
+  for(const x of all.filter(x=>passes(x)&&x.name.toLowerCase().includes(q)))for(const k of groupsOf(x))(g[k]=g[k]||[]).push(x);
+  const keys=Object.keys(g).sort();
+  const addRow=query.trim()&&!findExisting(query.trim())?`<div class="addq"><span>Add \u201C${esc(query.trim())}\u201D</span><button data-addq="have">Have it</button><button data-addq="need">Need it</button></div>`:'';
+  $('#list').innerHTML=addRow+(keys.map(k=>`<details data-g="${esc(k)}" ${q||openGroups.has(k)?'open':''}><summary>${esc(k)} <span class="muted">${g[k].length}</span>${g[k].some(x=>!x.have)?` <span class="out">${g[k].filter(x=>!x.have).length} out</span>`:''}</summary>${g[k].map(row).join('')}</details>`).join('')||(addRow?'':'<p class="muted">Nothing matches.</p>'));
+  $$('#list details').forEach(d=>d.ontoggle=()=>{if(!query)d.open?openGroups.add(d.dataset.g):openGroups.delete(d.dataset.g);if(d.open)setTimeout(peek,450)});
+  const cx=$('#cx');if(cx){const allOpen=keys.length>0&&keys.every(k=>openGroups.has(k));cx.textContent=allOpen?'Collapse all':'Expand all';cx.dataset.keys=JSON.stringify(keys);cx.disabled=!keys.length||!!q;}
+}
+function addFromSearch(have){
+  const name=query.trim().replace(/\s+/g,' ').slice(0,60),id=slug(name);if(!id)return;
+  const c=classify(name),prev=db.items[id],o={...(prev||{}),id,name,cat:c.cat,loc:c.loc,have,t:Date.now()};delete o.del;
+  db.items[id]=o;save();navigator.vibrate?.(25);
+  toast(`Added ${name} (${have?'have it':'need it'})`,{label:'Undo',fn:()=>{o.del=true;o.t=Date.now();save();afterChange()}});
+  kitchenList();updateNav();
+}
+function afterChange(){if(tab==='shop')render();else if(tab==='kitchen')kitchenList();updateNav();}
+function checkOff(x,rw){
+  x.have=true;x.t=Date.now();save();navigator.vibrate?.(20);
+  if(rw){
+    rw.classList.add('got');const host=rw.parentElement,top=rw.getBoundingClientRect().top;
+    host.append(rw);const dy=top-rw.getBoundingClientRect().top;
+    rw.style.transition='none';rw.style.transform=`translateY(${dy}px)`;void rw.offsetWidth;
+    rw.style.transition='transform .5s ease,opacity .5s';rw.style.transform='';
+  }
+  toast(x.name+': got it',{label:'Undo',fn:()=>{x.have=false;x.t=Date.now();save();afterChange()}});
+  setTimeout(()=>{if(tab==='shop')render()},1100);
 }
 const opt=(obj,sel)=>Object.entries(obj).map(([v,l])=>`<option value="${esc(v)}" ${String(sel)===v?'selected':''}>${esc(l)}</option>`).join('');
 const same=a=>Object.fromEntries(a.map(x=>[x,x]));
@@ -544,12 +573,12 @@ function render(){
   const v=$('#view');
   $$('nav button').forEach(b=>b.classList.toggle('on',b.dataset.tab===tab));
   if(tab==='kitchen'){
-    v.innerHTML=`${head('My Kitchen')}<input id="q" type="search" placeholder="Search" value="${esc(query)}">
-    <div class="row"><select id="group" aria-label="Group by">${opt({cat:'By food type',loc:'By location',recipe:'By recipe',taste:'Sweet or savory',cal:'By calories',cost:'By cost level',keeps:'By perish range',era:'By kitchen history'},groupBy)}</select>
-    <select id="only" aria-label="Show">${opt({all:'Everything',have:'Have',need:"Don't have",ess:'Essentials'},only)}</select></div><div id="list"></div>`;
+    v.innerHTML=`${head('My Kitchen')}<input id="q" type="search" placeholder="Search or add an item" value="${esc(query)}">
+    <div class="row"><select id="group" aria-label="Group by">${opt({cat:'By food type',loc:'By location',recipe:'By recipe',taste:'Sweet or savory',cal:'By calories',cost:'By cost level',keeps:'By perish range',era:'By kitchen history'},groupBy)}</select><button class="fit" id="cx">Collapse all</button></div>
+    <div class="chips" id="chips" role="group" aria-label="Filter"></div><div id="soon"></div><div id="list"></div>`;
     $('#q').oninput=e=>{query=e.target.value;kitchenList()};
     $('#group').onchange=e=>{groupBy=e.target.value;openGroups.clear();kitchenList()};
-    $('#only').onchange=e=>{only=e.target.value;kitchenList()};
+    $('#cx').onclick=e=>{const keys=JSON.parse(e.target.dataset.keys||'[]');if(e.target.textContent==='Collapse all')openGroups.clear();else keys.forEach(k=>openGroups.add(k));kitchenList()};
     kitchenList();
   }else if(tab==='recipes'){
     v.innerHTML=`${head('Recipes')}<div class="row"><button class="pri" id="new">New recipe</button><button id="imp-r">Import</button></div>
@@ -589,6 +618,7 @@ function render(){
     const need=items().filter(x=>!x.have).sort((a,b)=>(!!b.ess-!!a.ess)||a.name.localeCompare(b.name)),t=totals();
     v.innerHTML=`${head('Shopping list')}${need.length?`<div class="row"><button id="s-copy">Copy</button><button class="pri" id="s-share">Share to Keep</button></div>
     <p class="muted">${t.en?`Essentials: ${money(t.e)}${t.eu?` (${t.eu} without a price)`:''}. `:''}${t.a>0?`All needed items: ${money(t.a)}. `:''}Check something off once you have it. Tap a price to change it.</p>${need.map(row).join('')}`:'<p class="muted">Nothing needed. Uncheck items in Kitchen or a recipe and they show up here.</p>'}`;
+    if(need.length)setTimeout(peek,700);
     if(need.length){const tx=need.map(x=>x.name).join('\n');$('#s-copy').onclick=e=>copy(tx,e.target);$('#s-share').onclick=e=>share('Shopping list',tx,e.target);}
   }else{
     v.innerHTML=`${head('Settings')}<p class="muted">Keys stay on this device. They are not synced or included in backups.</p>
@@ -596,11 +626,13 @@ function render(){
     <label class="muted">AI model<input id="c-model" value="${esc(cfg.model)}"></label>
     <label class="muted">GitHub token with only the "gist" permission (optional, for sync)<input id="c-gh" type="password" autocomplete="off" value="${esc(cfg.ghToken||'')}"></label>
     <div class="row"><button class="pri" id="c-save">Save settings</button><button id="c-sync">Sync now</button></div>
+    <label class="row"><input type="checkbox" id="c-compact" class="fit" style="width:24px;height:24px" ${cfg.compact?'checked':''}><span>Compact rows (more on screen, smaller touch targets)</span></label>
     <div class="row"><button id="exp">Download backup</button><button id="imp">Restore backup</button></div>
     <div class="row"><button id="exp-ld">Export recipes for Mealie</button></div><input type="file" id="file" accept=".json,application/json" hidden>`;
     $('#c-save').onclick=e=>{const t=$('#c-gh').value.trim();if(t!==cfg.ghToken)delete cfg.gist;
       Object.assign(cfg,{aiKey:$('#c-ai').value.trim(),model:$('#c-model').value.trim()||'gemini-flash-latest',ghToken:t});saveCfg();confirmFx(e.target,'Settings saved');if(t)sync(true)};
     $('#c-sync').onclick=()=>sync(true);
+    $('#c-compact').onchange=e=>{cfg.compact=e.target.checked;saveCfg();document.body.classList.toggle('compact',cfg.compact)};
     $('#exp').onclick=e=>{download('kitchen-backup.json',JSON.stringify(db));confirmFx(e.target,'Backup downloaded')};
     $('#exp-ld').onclick=e=>{download('kitchen-recipes.json',JSON.stringify(recipes().map(recipeLD),null,2));confirmFx(e.target,'Recipes downloaded')};
     $('#imp').onclick=()=>$('#file').click();
@@ -612,19 +644,80 @@ function render(){
 }
 $('nav').onclick=e=>{const b=e.target.closest('[data-tab]');if(b){tab=b.dataset.tab;closeMenu();render();scrollTo(0,0)}};
 $('#view').addEventListener('click',e=>{
+  const ch=e.target.closest('[data-chip]');if(ch){only=ch.dataset.chip;return kitchenList();}
+  if(e.target.closest('[data-soon]')){cfg.hideSoon=!cfg.hideSoon;saveCfg();return kitchenList();}
+  const aq=e.target.closest('[data-addq]');if(aq)return addFromSearch(aq.dataset.addq==='have');
   const k=e.target.closest('[data-kebab]');if(k)return openMenu(k,k.dataset.kebab);
   const i=e.target.closest('[data-item]');if(i)return itemSheet(i.dataset.item,i);
   const r=e.target.closest('[data-recipe]');if(r)recipeSheet(r.dataset.recipe,r);
 });
 $('#view').addEventListener('change',e=>{
-  const have=e.target.dataset.have,ess=e.target.dataset.ess,id=have||ess;if(!id)return;
+  const id=e.target.dataset.have;if(!id)return;
   const x=db.items[id];
-  if(ess)x.ess=e.target.checked||undefined;else x.have=e.target.checked;
-  x.t=Date.now();save();navigator.vibrate?.(20);
-  const later=tab==='shop'&&have||(tab==='kitchen'&&((have&&only!=='all'&&only!=='ess')||(ess&&only==='ess')));
-  if(later)setTimeout(()=>tab==='shop'?render():kitchenList(),250);
-  else if(ess&&tab==='shop')setTimeout(render,250);
+  if(tab==='shop'&&e.target.checked)return checkOff(x,e.target.closest('.rw'));
+  x.have=e.target.checked;x.t=Date.now();save();navigator.vibrate?.(20);
+  setTimeout(afterChange,250);
 });
+
+/* ---------- swipe a row: right = Essential, left = Have/Out; hold = menu ---------- */
+let swipedAt=0,sw=null;
+document.addEventListener('click',e=>{if(Date.now()-swipedAt<400&&e.target.closest('.rw')){e.stopPropagation();e.preventDefault();}},true);
+const rb=d=>{const a=Math.abs(d);return Math.sign(d)*(a<100?a:100+(a-100)*.25);}; // rubber band past 100px
+const view=$('#view');
+view.addEventListener('contextmenu',e=>{if(e.target.closest('.rw'))e.preventDefault()});
+view.addEventListener('pointerdown',e=>{
+  const rw=e.target.closest('.rw');if(!rw||e.button>0||e.target.closest('.kebab'))return;
+  if(e.clientX<24||e.clientX>innerWidth-24)return; // leave the screen edges to Android's back gesture
+  sw={rw,it:rw.querySelector('.item'),id:rw.dataset.row,x:e.clientX,y:e.clientY,on:false,armed:false,long:false,dx:0,pid:e.pointerId};
+  sw.timer=setTimeout(()=>{if(sw&&!sw.on){sw.long=true;navigator.vibrate?.(25);openMenu(rw.querySelector('.kebab'),sw.id);}},550);
+});
+view.addEventListener('pointermove',e=>{
+  if(!sw||e.pointerId!==sw.pid)return;
+  const dx=e.clientX-sw.x,dy=e.clientY-sw.y;
+  if(!sw.on){
+    if(Math.hypot(dx,dy)>8)clearTimeout(sw.timer);
+    if(sw.long)return;
+    if(Math.abs(dy)>10&&Math.abs(dy)>Math.abs(dx)){sw=null;return;}
+    if(Math.abs(dx)>10&&Math.abs(dx)>Math.abs(dy)){sw.on=true;sw.it.classList.add('dragging');try{sw.it.setPointerCapture(e.pointerId)}catch{}}
+    else return;
+  }
+  sw.dx=dx;sw.it.style.transform=`translateX(${rb(dx)}px)`;sw.rw.dataset.dir=dx>0?'r':'l';
+  const armed=Math.abs(dx)>=88;
+  if(armed!==sw.armed){sw.armed=armed;sw.rw.classList.toggle('armed',armed);if(armed)navigator.vibrate?.(15);}
+});
+function endSwipe(e){
+  if(!sw||e.pointerId!==sw.pid)return;
+  const s=sw;sw=null;clearTimeout(s.timer);
+  if(s.long){swipedAt=Date.now();return;}
+  if(!s.on)return;
+  swipedAt=Date.now();
+  s.it.classList.remove('dragging');s.it.style.transform='';s.rw.classList.remove('armed');
+  setTimeout(()=>{delete s.rw.dataset.dir},230);
+  if(e.type==='pointerup'&&s.armed)swipeAct(s.id,s.dx>0?1:-1,s.rw);
+}
+view.addEventListener('pointerup',endSwipe);view.addEventListener('pointercancel',endSwipe);
+function swipeAct(id,dir,rw){
+  const x=db.items[id];if(!x)return;
+  if(dir>0){
+    const was=x.ess;x.ess=was?undefined:true;x.t=Date.now();save();
+    toast(`${x.name}: ${x.ess?'marked essential':'no longer essential'}`,{label:'Undo',fn:()=>{x.ess=was;x.t=Date.now();save();afterChange()}});
+    setTimeout(afterChange,230);
+  }else if(tab==='shop'&&!x.have){checkOff(x,rw);}
+  else{
+    const was=x.have;x.have=!was;x.t=Date.now();save();
+    toast(`${x.name}: ${x.have?'marked have':'marked out'}`,{label:'Undo',fn:()=>{x.have=was;x.t=Date.now();save();afterChange()}});
+    setTimeout(afterChange,230);
+  }
+}
+function peek(){ // one-time hint that rows swipe
+  try{if(localStorage.getItem('kitchen.peek'))return}catch{return}
+  const rw=document.querySelector('#view .rw');if(!rw||$('#sheet').classList.contains('open'))return;
+  try{localStorage.setItem('kitchen.peek','1')}catch{}
+  const it=rw.querySelector('.item');rw.dataset.dir='r';it.style.transform='translateX(36px)';
+  setTimeout(()=>{rw.dataset.dir='l';it.style.transform='translateX(-36px)'},500);
+  setTimeout(()=>{it.style.transform='';setTimeout(()=>{delete rw.dataset.dir},250)},1000);
+  toast('Tip: swipe a row right for Essential, left for Have or Out. Hold a row for more options.',null,5000);
+}
 addEventListener('resize',movePill);
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')sync()});
 addEventListener('online',()=>sync());
@@ -637,5 +730,6 @@ if(shared.length){
   draft=p.get('text')||p.get('title');tab='add';
   history.replaceState(null,'',location.pathname);
 }
+document.body.classList.toggle('compact',!!cfg.compact);
 render();sync();
 if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
